@@ -276,7 +276,9 @@
         const d = await sb.storage.from('plantillas').download(`${uid}/${p.nombre}`);
         if (d.error) throw d.error;
         await cargarAnio(anio, true);
-        const blob = await window.Excel.exportar(JSZip, await d.data.arrayBuffer(), p.anio, anio, Object.values(datos), C.METAS.map(([k]) => [k, meta(k), cadaDia(k)]), lista);
+        // If classes cannot be read, the download stops instead of keeping old ones silently.
+        const clases = await window.Classes.fetchAll(sb);
+        const blob = await window.Excel.exportar(JSZip, await d.data.arrayBuffer(), p.anio, anio, Object.values(datos), C.METAS.map(([k]) => [k, meta(k), cadaDia(k)]), lista, clases);
         const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `Daily Follow Up ${anio}.xlsx`; link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 10000);
         msg('Downloaded. In Google Drive: New, File upload, then open it with Google Sheets.');
@@ -288,12 +290,25 @@
     };
   }
 
-  const VISTAS = { dia: vistaDia, mes: vistaMes, metas: vistaMetas, anio: vistaAnio, datos: vistaDatos };
+  function vistaClases() {
+    const [a, m] = partes(fecha);
+    return window.Classes.view({ sb, vista, esc, year: a, month: m, monthName: nombreMes(m).replace(/^./, x => x.toUpperCase()),
+      move: s => { fecha = new Date(Date.UTC(a, m + s, 1)).toISOString().slice(0, 10); pintar(); },
+      importClasses: async () => {
+        const p = await buscarPlantilla();
+        if (!p) throw new Error('Import your original Excel first, on the Data tab.');
+        const d = await sb.storage.from('plantillas').download(`${uid}/${p.nombre}`);
+        if (d.error) throw d.error;
+        return window.Excel.importarClases(JSZip, await d.data.arrayBuffer(), p.anio);
+      } });
+  }
+
+  const VISTAS = { clases: vistaClases, dia: vistaDia, mes: vistaMes, metas: vistaMetas, anio: vistaAnio, datos: vistaDatos };
   async function pintar(forzar) {
     try {
       await cargarAnio(partes(fecha)[0], forzar);
       document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === actual));
-      VISTAS[actual]();
+      await VISTAS[actual]();
     } catch (e) {
       vista.innerHTML = `<div class="card"><p>Could not load: ${esc(e.message)}</p><p class="nota">If you have not used the page for several days, check that your Supabase project is not paused.</p><button onclick="location.reload()">Retry</button></div>`;
     }
@@ -327,7 +342,7 @@
       if (!uid) return;
       const ok = await enviar();
       if (document.visibilityState === 'visible') { const u = await sb.auth.getUser(); if (u.data?.user) leerAjustes(u.data.user.user_metadata); }
-      if (document.visibilityState === 'visible' && ok && actual !== 'datos' && !(actual === 'metas' && editando)) pintar(true);
+      if (document.visibilityState === 'visible' && ok && actual !== 'datos' && !(actual === 'metas' && editando) && !(actual === 'clases' && window.Classes.busy())) pintar(true);
     });
   }
   iniciar();
