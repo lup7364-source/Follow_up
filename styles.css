@@ -74,6 +74,9 @@ form.login h2{font-size:30px;line-height:1.15;margin:0}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .despierto{grid-column:1/-1;display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid var(--line);padding-top:12px;margin-top:2px;color:var(--sub)}
 .despierto b{color:var(--txt);font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
-.meta{display:grid;grid-template-columns:1fr 84px;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
-.meta label{color:var(--txt);font-weight:600}.meta select{grid-column:1/-1}.meta input{text-align:right;font-weight:700}
-@media(min-width:620px){.meta{grid-template-columns:1fr 90px 210px}.meta select{grid-column:auto}}
+.meta{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.meta label{color:var(--txt);font-weight:600}.meta input,.meta select{width:100%;min-width:0}.meta input[type=number]{text-align:right;font-weight:700}
+.herramientas{justify-content:flex-end;margin-bottom:14px}
+.meta button:not(.pri){color:var(--sub)}.meta .quitar:hover{color:var(--rojo);border-color:var(--rojo)}
+.meta>span{font-weight:600}
+@media(min-width:620px){#goals .meta{grid-template-columns:1fr 90px 210px 90px}#nueva .meta{grid-template-columns:1fr 90px 210px 90px}}
