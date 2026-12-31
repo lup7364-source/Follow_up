@@ -2,13 +2,15 @@
   const C = window.Core, $ = s => document.querySelector(s), vista = $('#vista');
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const hoy = () => { const d = new Date(); return C.iso(d.getFullYear(), d.getMonth(), d.getDate()); };
-  let sb, uid, actual = 'dia', fecha = hoy(), datos = {}, anioCargado = null, reloj, enviando = null;
+  let metas = C.METAS, sb, uid, actual = 'dia', fecha = hoy(), datos = {}, anioCargado = null, reloj, enviando = null;
 
+  // Saved goals live in your Supabase user profile, so every device sees the same ones.
+  const leerMetas = g => C.METAS.map(([k, m, d]) => [k, g?.[k]?.min ?? m, g?.[k]?.daily ?? d]);
   const estado = t => { $('#estado').textContent = t; };
   const clavePend = () => 'pendientes_' + uid;
   const pendientes = () => { try { return JSON.parse(localStorage.getItem(clavePend())) || {}; } catch (e) { return {}; } };
-  const guardarPend = p => { try { localStorage.setItem(clavePend(), JSON.stringify(p)); } catch (e) { /* sin almacenamiento local */ } };
-  const memoria = {}; // copia de los cambios sin enviar, por si el navegador no deja usar localStorage
+  const guardarPend = p => { try { localStorage.setItem(clavePend(), JSON.stringify(p)); } catch (e) { /* no local storage */ } };
+  const memoria = {}; // copy of unsent changes, in case the browser blocks localStorage
 
   async function cargarAnio(a, forzar) {
     if (anioCargado === a && !forzar) return;
@@ -23,7 +25,7 @@
   function cambiar(dia) {
     datos[dia.fecha] = dia; memoria[dia.fecha] = dia;
     const p = pendientes(); p[dia.fecha] = dia; guardarPend(p);
-    estado('Guardando…');
+    estado('Saving…');
     clearTimeout(reloj); reloj = setTimeout(enviar, 700);
   }
   async function enviar() {
@@ -32,14 +34,14 @@
     if (!filas.length) return true;
     enviando = (async () => {
       const { error } = await sb.from('dias').upsert(filas.map(f => ({ user_id: uid, fecha: f.fecha, despertar: f.despertar, acostarse: f.acostarse, actividades: f.actividades })), { onConflict: 'user_id,fecha' });
-      if (error) { estado('Sin guardar: se reintentará'); return false; }
+      if (error) { estado('Not saved, will retry'); return false; }
       const q = pendientes();
       for (const f of filas) {
         const s = JSON.stringify(f);
         if (JSON.stringify(q[f.fecha]) === s) delete q[f.fecha];
         if (JSON.stringify(memoria[f.fecha]) === s) delete memoria[f.fecha];
       }
-      guardarPend(q); estado('Guardado ✓'); return true;
+      guardarPend(q); estado('Saved ✓'); return true;
     })();
     try { return await enviando; } finally { enviando = null; }
   }
@@ -47,35 +49,37 @@
   const pct = v => v === null ? '—' : Math.round(v * 100) + '%';
   const color = (v, alto, bajo) => v === null ? '' : v > alto ? 'g' : v >= bajo ? 'y' : 'r';
   const partes = f => f.split('-').map((n, i) => i === 1 ? n - 1 : +n);
-  const nombreMes = m => new Date(2000, m, 1).toLocaleDateString('es', { month: 'long' });
+  const nombreMes = m => new Date(2000, m, 1).toLocaleDateString('en-US', { month: 'long' });
   const moverFecha = n => { const [a, m, d] = partes(fecha); const x = new Date(Date.UTC(a, m, d + n)); fecha = x.toISOString().slice(0, 10); };
 
   const barra = (v, max) => `<div class="barra ${v >= max ? 'ok' : ''}"><i style="width:${Math.min(100, Math.max(0, (v || 0) / max * 100))}%"></i></div>`;
-  // Panel de objetivos del día, con los mismos umbrales de colores de tu hoja.
+  // Daily targets panel, with the same colour thresholds as your sheet.
   function resumen(dia) {
     const r = C.calcular(dia);
-    const d = r.despierto === null ? 'Anota tus horas para calcular' : `Despierto ${Math.floor(r.despierto / 60)}h ${r.despierto % 60}m`;
-    const estadoDia = !r.total ? ['', 'Sin registrar'] : r.productividad > .6 && r.cumplimiento > .7 ? ['g', 'Objetivo cumplido'] : ['y', 'En progreso'];
+    const estadoDia = !r.total ? ['', 'No entries yet'] : r.productividad > .6 && r.cumplimiento > .7 ? ['g', 'Target reached'] : ['y', 'In progress'];
     const obj = (t, texto, v, max) => `<div class="obj"><div class="t"><span>${t}</span><b>${texto}</b></div>${barra(v, max)}</div>`;
-    return `<div class="cabeza"><div><div class="cifra">${r.productividad === null ? '--%' : pct(r.productividad)}</div><small>Productividad. ${d}</small></div><span class="pill ${estadoDia[0]}">${estadoDia[1]}</span></div>
-      ${obj('Productividad, meta 60%', pct(r.productividad), r.productividad, .6)}
-      ${obj('Cumplimiento, meta 70%', pct(r.cumplimiento), r.cumplimiento, .7)}
-      ${obj('Minutos trabajados, meta 600', Math.round(r.total * 100) / 100, r.total, 600)}`;
+    return `<div class="cabeza"><div><div class="cifra">${r.productividad === null ? '--%' : pct(r.productividad)}</div><small>Productivity</small></div><span class="pill ${estadoDia[0]}">${estadoDia[1]}</span></div>
+      ${obj('Productivity, target 60%', pct(r.productividad), r.productividad, .6)}
+      ${obj('Accomplishment, target 70%', pct(r.cumplimiento), r.cumplimiento, .7)}
+      ${obj('Minutes worked, target 600', Math.round(r.total * 100) / 100, r.total, 600)}`;
   }
 
-  const meta = k => (C.METAS.find(x => x[0] === k) || [])[1];
+  const meta = k => (metas.find(x => x[0] === k) || [])[1];
+  const cadaDia = k => (metas.find(x => x[0] === k) || [])[2];
+  const despiertoTexto = dia => { const t = C.calcular(dia).despierto; return t === null ? '--' : `${Math.floor(t / 60)}h ${t % 60}m`; };
   function vistaDia() {
     const dia = JSON.parse(JSON.stringify(datos[fecha] || { fecha, despertar: null, acostarse: null, actividades: {} }));
-    vista.innerHTML = `<div class="fila fecha"><button id="ant" aria-label="Día anterior">‹</button><input type="date" id="f" value="${fecha}"><button id="sig" aria-label="Día siguiente">›</button></div>
+    vista.innerHTML = `<div class="fila fecha"><button id="ant" aria-label="Previous day">‹</button><input type="date" id="f" value="${fecha}"><button id="sig" aria-label="Next day">›</button></div>
       <div class="dos"><div><div class="card" id="kpis">${resumen(dia)}</div>
       <div class="card horas"><div><label for="despertar">Wake up</label><input type="time" id="despertar" value="${esc(dia.despertar)}"></div>
-        <div><label for="acostarse">Go to bed</label><input type="time" id="acostarse" value="${esc(dia.acostarse)}"></div></div></div>
-      <div class="card"><h2>Actividades</h2>${C.ACTIVIDADES.map(([k, n]) => `<div class="act"><label for="a_${k}">${n}${meta(k) ? `<small>Meta ${meta(k)} min</small><span id="p_${k}">${barra(C.evaluar(dia.actividades[k]), meta(k))}</span>` : ''}</label>
+        <div><label for="acostarse">Go to bed</label><input type="time" id="acostarse" value="${esc(dia.acostarse)}"></div>
+        <div class="despierto"><span>Total time awake</span><b id="awake">${despiertoTexto(dia)}</b></div></div></div>
+      <div class="card"><h2>Activities</h2>${C.ACTIVIDADES.map(([k, n]) => `<div class="act"><label for="a_${k}">${n}${meta(k) ? `<small>Goal ${meta(k)} min, ${cadaDia(k) ? 'every day' : 'weekdays'}</small><span id="p_${k}">${barra(C.evaluar(dia.actividades[k]), meta(k))}</span>` : ''}</label>
         <input id="a_${k}" data-k="${k}" inputmode="decimal" autocomplete="off" placeholder="min" value="${esc(dia.actividades[k])}">
-        <button data-na="${k}" class="${C.evaluar(dia.actividades[k]) === 0 ? 'on' : ''}" title="No aplica hoy">N/A</button></div>`).join('')}
-        <p class="nota">Minutos. Puedes escribir sumas como 20+15. N/A guarda un 0 (no cuenta en el cumplimiento).</p>
-        <button id="resto">Marcar las vacías como N/A</button></div></div>`;
-    const refrescar = () => { $('#kpis').innerHTML = resumen(dia); C.METAS.forEach(([k, m]) => { $('#p_' + k).innerHTML = barra(C.evaluar(dia.actividades[k]), m); }); vista.querySelectorAll('[data-na]').forEach(b => b.classList.toggle('on', C.evaluar(dia.actividades[b.dataset.na]) === 0)); };
+        <button data-na="${k}" class="${C.evaluar(dia.actividades[k]) === 0 ? 'on' : ''}" title="Not applicable today">N/A</button></div>`).join('')}
+        <p class="nota">Minutes. You can type sums like 20+15. N/A saves a 0, which is left out of accomplishment.</p>
+        <button id="resto">Mark empty ones as N/A</button></div></div>`;
+    const refrescar = () => { $('#kpis').innerHTML = resumen(dia); $('#awake').textContent = despiertoTexto(dia); metas.forEach(([k, m]) => { $('#p_' + k).innerHTML = barra(C.evaluar(dia.actividades[k]), m); }); vista.querySelectorAll('[data-na]').forEach(b => b.classList.toggle('on', C.evaluar(dia.actividades[b.dataset.na]) === 0)); };
     const poner = (k, v) => { if (v === '') delete dia.actividades[k]; else dia.actividades[k] = v; };
     const teclado = e => {
       const i = e.target;
@@ -102,7 +106,7 @@
     $('#sig').onclick = () => { moverFecha(1); pintar(); };
   }
 
-  const selectorMes = () => { const [a, m] = partes(fecha); return `<div class="fila fecha"><button id="ant" aria-label="Mes anterior">‹</button><b>${nombreMes(m)} ${a}</b><button id="sig" aria-label="Mes siguiente">›</button></div>`; };
+  const selectorMes = () => { const [a, m] = partes(fecha); return `<div class="fila fecha"><button id="ant" aria-label="Previous month">‹</button><b>${nombreMes(m)} ${a}</b><button id="sig" aria-label="Next month">›</button></div>`; };
   function botonesPeriodo(paso) {
     for (const [id, s] of [['#ant', -1], ['#sig', 1]]) $(id).onclick = () => {
       const [a, m] = partes(fecha); const x = new Date(Date.UTC(a, m + s * paso, 1)); fecha = x.toISOString().slice(0, 10); pintar();
@@ -116,30 +120,46 @@
     const fila = (t, f, cls) => `<tr><td>${t}</td>${dias.map((d, i) => `<td class="${d && cls ? cls(res[i]) : ''}">${d ? esc(f(d, res[i])) : ''}</td>`).join('')}</tr>`;
     vista.innerHTML = selectorMes() + `<div class="card scroll"><table><thead><tr><th></th>${dias.map((_, i) => `<th><a href="#" data-d="${i + 1}" style="color:inherit">${i + 1}</a></th>`).join('')}</tr></thead><tbody>
       ${fila('Wake up', d => d.despertar || '')}${fila('Go to bed', d => d.acostarse || '')}
-      ${fila('Despierto', (d, r) => r.despierto ?? '')}
-      ${fila('Trabajado', (d, r) => Math.round(r.total * 100) / 100, r => color(r.total, 599, 500))}
-      ${fila('Productividad', (d, r) => pct(r.productividad), r => color(r.productividad, .6, .5))}
-      ${fila('Cumplimiento', (d, r) => pct(r.cumplimiento), r => color(r.cumplimiento, .7, .6))}
+      ${fila('Time awake', (d, r) => r.despierto ?? '')}
+      ${fila('Time worked', (d, r) => Math.round(r.total * 100) / 100, r => color(r.total, 599, 500))}
+      ${fila('Productivity', (d, r) => pct(r.productividad), r => color(r.productividad, .6, .5))}
+      ${fila('Accomplishment', (d, r) => pct(r.cumplimiento), r => color(r.cumplimiento, .7, .6))}
       ${C.ACTIVIDADES.map(([k, t]) => fila(t, d => { const v = C.evaluar(d.actividades[k]); return v === null ? '' : Math.round(v * 100) / 100; })).join('')}
-    </tbody></table></div><p class="nota">Toca el número de un día para editarlo.</p>`;
+    </tbody></table></div><p class="nota">Tap a day number to edit it.</p>`;
     botonesPeriodo(1);
     vista.querySelectorAll('[data-d]').forEach(e => e.onclick = ev => { ev.preventDefault(); fecha = C.iso(a, m, +e.dataset.d); ir('dia'); });
   }
 
   function vistaMetas() {
-    const [a, m] = partes(fecha), sem = C.semanas(a, m, m < 3 ? 4 : 5);
+    const [a, m] = partes(fecha), sem = C.semanas(a, m, m < 3 ? 4 : 5), ultimo = C.diasDelMes(a, m);
     const nombres = Object.fromEntries(C.ACTIVIDADES);
-    const filas = C.METAS.map(([k, meta, finde]) => {
+    const redondo = v => Math.round(v * 100) / 100;
+    const filas = metas.map(([k, min, finde]) => {
+      let hecho = 0;
       const difs = sem.map(([i, f]) => {
         let s = 0; for (let d = i; d <= f; d++) s += C.evaluar(datos[C.iso(a, m, d)]?.actividades[k]) || 0;
-        return Math.round((s - meta * C.diasMeta(a, m, i, f, finde)) * 100) / 100;
+        hecho += s;
+        return redondo(s - min * C.diasMeta(a, m, i, f, finde));
       });
-      const tm = Math.round(difs.reduce((x, y) => x + y, 0) * 100) / 100;
-      return `<tr><td>${nombres[k]}</td><td>${meta}</td>${[...difs, tm].map(v => `<td class="${v >= 0 ? 'g' : 'r'}">${v}</td>`).join('')}</tr>`;
+      const dias = C.diasMeta(a, m, 1, ultimo, finde), total = min * dias, saldo = redondo(hecho - total);
+      return `<tr><td>${nombres[k]}</td><td>${dias}</td><td>${total}</td><td>${redondo(hecho)}</td>${[...difs, saldo].map(v => `<td class="${v >= 0 ? 'g' : 'r'}">${v}</td>`).join('')}</tr>`;
     });
-    vista.innerHTML = selectorMes() + `<div class="card scroll"><table><thead><tr><th>Actividad</th><th>Meta/día</th>${sem.map(([i, f], w) => `<th>W${w + 1}<br><small>${i}–${f}</small></th>`).join('')}<th>Mes</th></tr></thead><tbody>${filas.join('')}</tbody></table></div>
-      <p class="nota">Minutos que sobran (verde) o faltan (rojo). Meditation y Reading cuentan todos los días; el resto, de lunes a viernes. Las semanas aún no terminadas salen en negativo.</p>`;
+    vista.innerHTML = selectorMes() + `<div class="card scroll"><table><thead><tr><th>Activity</th><th>Days</th><th>Month goal</th><th>Done</th>${sem.map(([i, f], w) => `<th>W${w + 1}<br><small>${i}–${f}</small></th>`).join('')}<th>Balance</th></tr></thead><tbody>${filas.join('')}</tbody></table></div>
+      <p class="nota">Minutes ahead (green) or missing (red). Weeks that are not over yet show as negative.</p>
+      <form class="card" id="goals"><h2>Edit goals</h2>${metas.map(([k, min, finde]) => `<div class="meta"><label for="m_${k}">${nombres[k]}</label>
+        <input id="m_${k}" type="number" min="0" max="1440" required value="${min}" aria-label="${nombres[k]} minutes per day">
+        <select id="d_${k}" aria-label="${nombres[k]} days per week"><option value="1" ${finde ? 'selected' : ''}>7 days a week</option><option value="0" ${finde ? '' : 'selected'}>Weekdays only (5)</option></select></div>`).join('')}
+        <p class="nota">Minutes per day. New goals also apply to past months on this page.</p>
+        <button class="pri">Save goals</button> <span class="nota" id="gmsg" role="status"></span></form>`;
     botonesPeriodo(1);
+    $('#goals').onsubmit = async e => {
+      e.preventDefault();
+      const goals = Object.fromEntries(metas.map(([k]) => [k, { min: +$('#m_' + k).value, daily: $('#d_' + k).value === '1' }]));
+      $('#gmsg').textContent = 'Saving…';
+      const { error } = await sb.auth.updateUser({ data: { goals } });
+      if (error) { $('#gmsg').textContent = 'Goals not saved: ' + error.message; return; }
+      metas = leerMetas(goals); vistaMetas(); $('#gmsg').textContent = 'Goals saved ✓';
+    };
   }
 
   function vistaAnio() {
@@ -156,14 +176,14 @@
       const v = suma.map(s => s[k] || 0), max = Math.max(...v, 1), tot = v.reduce((x, y) => x + y, 0);
       return `<div class="card"><h2>${t} <span class="nota">${Math.round(tot / 60)} h</span></h2><div class="barras">${v.map((x, i) => `<div title="${nombreMes(i)}: ${Math.round(x)} min"><i style="height:${x / max * 70}px"></i>${nombreMes(i).slice(0, 1).toUpperCase()}</div>`).join('')}</div></div>`;
     };
-    vista.innerHTML = `<div class="fila fecha"><button id="ant" aria-label="Año anterior">‹</button><b>${a}</b><button id="sig" aria-label="Año siguiente">›</button></div>
-      <div class="kpis"><div class="kpi"><b>${dias}</b><small>Días registrados</small></div><div class="kpi"><b>${pct(np ? prod / np : null)}</b><small>Productividad media</small></div>
-      <div class="kpi"><b>${pct(dias ? cump / dias : null)}</b><small>Cumplimiento medio</small></div><div class="kpi"><b>${Math.round(suma.reduce((x, s) => x + (s.total || 0), 0) / 60)}</b><small>Horas totales</small></div></div>
+    vista.innerHTML = `<div class="fila fecha"><button id="ant" aria-label="Previous year">‹</button><b>${a}</b><button id="sig" aria-label="Next year">›</button></div>
+      <div class="kpis"><div class="kpi"><b>${dias}</b><small>Days logged</small></div><div class="kpi"><b>${pct(np ? prod / np : null)}</b><small>Average productivity</small></div>
+      <div class="kpi"><b>${pct(dias ? cump / dias : null)}</b><small>Average accomplishment</small></div><div class="kpi"><b>${Math.round(suma.reduce((x, s) => x + (s.total || 0), 0) / 60)}</b><small>Total hours</small></div></div>
       <div class="graficos">${grafico('total', 'Total time worked')}${C.ACTIVIDADES.map(([k, t]) => grafico(k, t)).join('')}</div>`;
     botonesPeriodo(12);
   }
 
-  // ---------- Datos: importar y descargar ----------
+  // ---------- Data: import and download ----------
   async function buscarPlantilla() {
     const { data, error } = await sb.storage.from('plantillas').list(uid);
     if (error) throw error;
@@ -172,19 +192,19 @@
   }
   function vistaDatos() {
     const [a] = partes(fecha);
-    vista.innerHTML = `<div class="card"><h2>Descargar para Google Sheets</h2><p class="nota">Tu archivo original rellenado con los datos del año elegido.</p>
-        <div class="fila"><label for="ae">Año</label><input id="ae" type="number" value="${a}" style="width:100px"><button class="pri" id="exp">Descargar .xlsx</button></div></div>
-      <div class="card"><h2>Importar tu Excel (una sola vez)</h2><p class="nota">Carga el historial y guarda el archivo como plantilla privada para las descargas.</p>
-        <div class="fila"><label for="ai">Año de los datos</label><input id="ai" type="number" value="2026" style="width:100px"><input id="arch" type="file" accept=".xlsx"></div></div>
-      <div class="card"><button id="salir">Cerrar sesión</button></div><p class="nota" id="msg" role="status"></p>`;
+    vista.innerHTML = `<div class="card"><h2>Download for Google Sheets</h2><p class="nota">Your original file filled with the data of the chosen year.</p>
+        <div class="fila"><label for="ae">Year</label><input id="ae" type="number" value="${a}" style="width:100px"><button class="pri" id="exp">Download .xlsx</button></div></div>
+      <div class="card"><h2>Import your Excel (only once)</h2><p class="nota">Loads your history and keeps the file as a private template for downloads.</p>
+        <div class="fila"><label for="ai">Data year</label><input id="ai" type="number" value="2026" style="width:100px"><input id="arch" type="file" accept=".xlsx"></div></div>
+      <div class="card"><button id="salir">Sign out</button></div><p class="nota" id="msg" role="status"></p>`;
     const msg = t => { const e = $('#msg'); if (e) e.textContent = t; };
     $('#arch').onchange = async e => {
       const file = e.target.files[0]; if (!file) return;
       try {
-        const anio = +$('#ai').value; msg('Leyendo…');
+        const anio = +$('#ai').value; msg('Reading…');
         const bytes = await file.arrayBuffer(), dias = await window.Excel.importar(JSZip, bytes, anio);
-        if (!confirm(`Se encontraron ${dias.length} días de ${anio}. Los días que ya existan en la página se reemplazarán. ¿Importar?`)) return msg('Importación cancelada.');
-        msg('Subiendo…');
+        if (!confirm(`Found ${dias.length} days from ${anio}. Days that already exist here will be replaced. Import?`)) return msg('Import cancelled.');
+        msg('Uploading…');
         const vieja = await buscarPlantilla();
         const nombre = `plantilla-${anio}.xlsx`;
         const up = await sb.storage.from('plantillas').upload(`${uid}/${nombre}`, file, { upsert: true });
@@ -194,26 +214,26 @@
           const { error } = await sb.from('dias').upsert(dias.slice(i, i + 100).map(d => ({ user_id: uid, ...d })), { onConflict: 'user_id,fecha' });
           if (error) throw error;
         }
-        anioCargado = null; msg(`Listo: ${dias.length} días importados.`);
+        anioCargado = null; msg(`Done: ${dias.length} days imported.`);
       } catch (err) { msg('Error: ' + err.message); } finally { e.target.value = ''; }
     };
     $('#exp').onclick = async () => {
       try {
-        const anio = +$('#ae').value; msg('Preparando…');
-        if (!await enviar()) throw new Error('Hay cambios sin guardar. Revisa tu conexión.');
+        const anio = +$('#ae').value; msg('Preparing…');
+        if (!await enviar()) throw new Error('Some changes are not saved yet. Check your connection.');
         const p = await buscarPlantilla();
-        if (!p) throw new Error('Primero importa tu Excel original (abajo).');
+        if (!p) throw new Error('Import your original Excel first (below).');
         const d = await sb.storage.from('plantillas').download(`${uid}/${p.nombre}`);
         if (d.error) throw d.error;
         await cargarAnio(anio, true);
-        const blob = await window.Excel.exportar(JSZip, await d.data.arrayBuffer(), p.anio, anio, Object.values(datos));
+        const blob = await window.Excel.exportar(JSZip, await d.data.arrayBuffer(), p.anio, anio, Object.values(datos), metas);
         const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `Daily Follow Up ${anio}.xlsx`; link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-        msg('Descargado. En Google Drive: Nuevo → Subir archivo → abrir con Hojas de cálculo de Google.');
+        msg('Downloaded. In Google Drive: New, File upload, then open it with Google Sheets.');
       } catch (err) { msg('Error: ' + err.message); }
     };
     $('#salir').onclick = async () => {
-      if (!await enviar()) return msg('Hay cambios sin guardar; conéctate antes de salir.');
+      if (!await enviar()) return msg('You have unsaved changes. Connect before signing out.');
       await sb.auth.signOut(); location.reload();
     };
   }
@@ -225,37 +245,38 @@
       document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === actual));
       VISTAS[actual]();
     } catch (e) {
-      vista.innerHTML = `<div class="card"><p>No se pudo cargar: ${esc(e.message)}</p><p class="nota">Si no usaste la página en varios días, revisa que tu proyecto de Supabase no esté pausado.</p><button onclick="location.reload()">Reintentar</button></div>`;
+      vista.innerHTML = `<div class="card"><p>Could not load: ${esc(e.message)}</p><p class="nota">If you have not used the page for several days, check that your Supabase project is not paused.</p><button onclick="location.reload()">Retry</button></div>`;
     }
   }
   function ir(v) { actual = v; pintar(); }
 
   function login() {
-    vista.innerHTML = `<form class="login card"><h2>Tu día, medido como una cuenta de trading</h2><p class="nota">Entra para registrar y ver tu progreso.</p><input type="email" id="em" placeholder="Correo" autocomplete="username" required><input type="password" id="pw" placeholder="Contraseña" autocomplete="current-password" required><button class="pri">Entrar</button><p class="nota" id="err"></p></form>`;
+    vista.innerHTML = `<form class="login card"><h2>Your day, tracked like a trading account</h2><p class="nota">Sign in to log your day and see your progress.</p><input type="email" id="em" placeholder="Email" autocomplete="username" required><input type="password" id="pw" placeholder="Password" autocomplete="current-password" required><button class="pri">Sign in</button><p class="nota" id="err"></p></form>`;
     vista.querySelector('form').onsubmit = async e => {
       e.preventDefault();
       const { data, error } = await sb.auth.signInWithPassword({ email: $('#em').value, password: $('#pw').value });
-      if (error) $('#err').textContent = 'No se pudo entrar: ' + error.message; else entrar(data.user);
+      if (error) $('#err').textContent = 'Could not sign in: ' + error.message; else entrar(data.user);
     };
   }
   async function entrar(user) {
-    uid = user.id; $('#nav').hidden = false;
+    uid = user.id; metas = leerMetas(user.user_metadata?.goals); $('#nav').hidden = false;
     await pintar(); enviar();
   }
 
   async function iniciar() {
     const c = window.CONFIG || {};
-    if (!c.SUPABASE_URL || !c.SUPABASE_ANON_KEY) { vista.innerHTML = '<div class="card"><h2>Falta conectar Supabase</h2><p>Completa el archivo <b>config.js</b> siguiendo el README.</p></div>'; return; }
-    if (!window.supabase) { vista.innerHTML = '<div class="card">No se pudo cargar. Revisa tu conexión y recarga.</div>'; return; }
+    if (!c.SUPABASE_URL || !c.SUPABASE_ANON_KEY) { vista.innerHTML = '<div class="card"><h2>Supabase is not connected</h2><p>Fill in <b>config.js</b> as described in the README.</p></div>'; return; }
+    if (!window.supabase) { vista.innerHTML = '<div class="card">Could not load. Check your connection and reload.</div>'; return; }
     sb = window.supabase.createClient(c.SUPABASE_URL, c.SUPABASE_ANON_KEY);
     document.querySelectorAll('nav button').forEach(b => b.onclick = () => ir(b.dataset.v));
     const { data } = await sb.auth.getSession();
     if (data.session) entrar(data.session.user); else login();
     window.addEventListener('online', () => uid && enviar());
-    // Al volver a la pestaña, traer lo que se haya guardado desde otro dispositivo.
+    // When you come back to the tab, fetch what was saved from another device.
     document.addEventListener('visibilitychange', async () => {
       if (!uid) return;
       const ok = await enviar();
+      if (document.visibilityState === 'visible') { const u = await sb.auth.getUser(); if (u.data?.user) metas = leerMetas(u.data.user.user_metadata?.goals); }
       if (document.visibilityState === 'visible' && ok && actual !== 'datos') pintar(true);
     });
   }
