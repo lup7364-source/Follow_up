@@ -1,4 +1,4 @@
-/* Lee tu Excel y lo vuelve a rellenar. Solo cambia las celdas necesarias; el resto del archivo queda intacto. */
+/* Reads your Excel and fills it again. Only the needed cells change; the rest of the file stays as it was. */
 (function (root) {
   const C = typeof module !== 'undefined' ? require('./core.js') : root.Core;
   const FILAS_ACT = C.ACTIVIDADES.map((a, i) => [a[0], 8 + i]);
@@ -17,7 +17,7 @@
     const s = m[1].match(/ s="(\d+)"/), t = m[1].match(/ t="(\w+)"/);
     return { todo: m[0], s: s && s[1], t: t && t[1], f: f ? unesc(f[1]) : null, v: v ? v[1] : null };
   }
-  // contenido: null (vacía), número o {f:'formula'}
+  // content: null (empty), number or {f:'formula'}
   function escribir(xml, ref, contenido, estiloRef) {
     const actual = leer(xml, ref);
     const s = (actual && actual.s) || (estiloRef && (leer(xml, estiloRef) || {}).s);
@@ -30,7 +30,7 @@
     const [, col, fila] = ref.match(/^([A-Z]+)(\d+)$/);
     const reFila = new RegExp(`<row r="${fila}"([^>]*?)(?:/>|>([\\s\\S]*?)</row>)`);
     const m = xml.match(reFila);
-    if (!m) throw new Error('No existe la fila ' + fila);
+    if (!m) throw new Error('Missing row ' + fila);
     const celdas = (m[2] || '').match(/<c r="[A-Z]+\d+"[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) || [];
     let i = celdas.findIndex(c => colNum(c.match(/r="([A-Z]+)/)[1]) > colNum(col));
     celdas.splice(i < 0 ? celdas.length : i, 0, nueva);
@@ -45,7 +45,7 @@
     const hojas = {};
     for (const h of wb.match(/<sheet [^>]+>/g)) hojas[unesc(h.match(/name="([^"]+)"/)[1])] = destino[h.match(/r:id="([^"]+)"/)[1]];
     const faltan = [...C.MESES, ...C.SEMANAS, 'MAIN C'].filter(n => !hojas[n]);
-    if (faltan.length) throw new Error('El archivo no parece tu modelo. Faltan las hojas: ' + faltan.join(', '));
+    if (faltan.length) throw new Error('This file does not look like your template. Missing sheets: ' + faltan.join(', '));
     return hojas;
   }
 
@@ -103,7 +103,7 @@
     return xml;
   }
 
-  // Años bisiestos: añade la columna del 29 de febrero copiando la del 28.
+  // Leap years: add the 29 February column by copying the 28th.
   function agregarDia29(xml) {
     const escribirDesplazada = (fila, f, salto) => {
       if (f === null) return;
@@ -115,7 +115,7 @@
       if (!c) continue;
       if (fila === 1) xml = escribir(xml, 'AD1', 29, 'AC1');
       else if (/<f[ >\/]/.test(c.todo)) {
-        // Toma la fórmula más cercana de la fila y la desplaza hasta AD.
+        // Take the closest formula in the row and shift it to AD.
         let col = 29, f = c.f;
         while (f === null && col > 2) f = (leer(xml, colLet(--col) + fila) || { f: null }).f;
         escribirDesplazada(fila, f, 30 - col);
@@ -124,7 +124,7 @@
     return xml.replace(/<dimension ref="[^"]*"\/>/, '');
   }
 
-  // Correcciones a las fórmulas con error del archivo de 2026.
+  // Fixes for the broken formulas in the 2026 file.
   function corregir(hojasXml) {
     const cambiar = (hoja, ref, fn) => {
       const c = leer(hojasXml[hoja], ref);
@@ -143,13 +143,16 @@
     cambiar('MAIN C', 'E5', f => f === '(60*22)-1057' ? 'SUM(MAR!B13:AF13)-(60*22)' : f);
   }
 
-  // Para otro año: las semanas cambian de días, así que se reescriben sus fórmulas.
-  function rehacerSemanas(hojasXml, anio) {
+  // Another year: weeks fall on different days, so their formulas are rewritten.
+  function rehacerSemanas(hojasXml, anio, metas) {
     const FILA = { meditation: 8, workout: 9, learning: 12, chinese: 13, trading: 14, reading: 15 };
     for (let m = 0; m < 12; m++) {
       const hoja = C.SEMANAS[m], max = m < 3 ? 4 : 5, sem = C.semanas(anio, m, max);
-      C.METAS.forEach(([k, meta, finde], i) => {
-        const r = i + 2;
+      metas.forEach(([k, meta, finde], i) => {
+        const r = i + 2, semanal = meta * (finde ? 7 : 5);
+        // Goal columns: the first three weekly sheets and MAIN C show the weekly goal, the rest the daily one.
+        hojasXml[hoja] = escribir(hojasXml[hoja], 'B' + r, m < 3 ? semanal : meta);
+        hojasXml['MAIN C'] = escribir(hojasXml['MAIN C'], 'B' + r, semanal);
         for (let w = 0; w < max; w++) {
           let cont = 0;
           if (sem[w]) {
@@ -163,7 +166,7 @@
     }
   }
 
-  async function exportar(JSZip, plantilla, anioPlantilla, anio, dias) {
+  async function exportar(JSZip, plantilla, anioPlantilla, anio, dias, metas = C.METAS) {
     const zip = await JSZip.loadAsync(plantilla), hojas = await mapaHojas(zip);
     const porFecha = Object.fromEntries(dias.map(d => [d.fecha, d]));
     const nombres = Object.keys(hojas), xml = {};
@@ -176,9 +179,9 @@
       }
       xml[n] = rellenarMes(xml[n], anio, m, porFecha);
     }
-    if (anio === anioPlantilla) corregir(xml); else rehacerSemanas(xml, anio);
+    if (anio === anioPlantilla) corregir(xml); else rehacerSemanas(xml, anio, metas);
     for (const n of nombres) {
-      // Quitar resultados guardados para que Google Sheets vuelva a calcular todo.
+      // Drop cached results so Google Sheets recalculates everything.
       const limpio = xml[n].replace(/<c ([^>]*?)>(<f[^>]*?(?:\/>|>[\s\S]*?<\/f>))<v>[\s\S]*?<\/v><\/c>/g,
         (t, at, f) => `<c ${at.replace(/ t="\w+"/, '')}>${f}</c>`);
       zip.file(hojas[n], limpio);
