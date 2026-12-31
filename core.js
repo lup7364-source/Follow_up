@@ -1,4 +1,4 @@
-/* Cálculos: las mismas reglas que las fórmulas de la hoja original. */
+/* Calculations: the same rules as the formulas in the original sheet. */
 (function (root) {
   const ACTIVIDADES = [
     ['meditation','Meditation'],['workout','Workout'],['transportation','Transportation'],['driving','Driving'],
@@ -6,12 +6,12 @@
     ['chores','Chores'],['fam','Fam time'],['spare','Spare time'],['work','Work'],['selfdev','Self dev act'],
     ['exchange','Language exchange'],['legal','Legal, org and doc'],['travel','Travel'],['friends','Friends']
   ];
-  // [clave, meta diaria en minutos, cuenta fines de semana]
-  const METAS = [['meditation',30,true],['workout',60,false],['learning',30,false],['chinese',60,false],['trading',30,false],['reading',30,true]];
+  // Default goals: [key, minutes per day, counts weekends]. You can change them on the Goals tab.
+  const METAS = [['meditation',15,true],['workout',60,false],['learning',30,false],['chinese',30,false],['trading',30,false],['reading',30,true]];
   const MESES = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEPT','OCT','NOV','DEC'];
   const SEMANAS = ['CJ','CF','CM','CA','CMA','CJUN','CJUL','CAUG','CSEPT','COCT','CNOV','CDEC'];
 
-  // Acepta "45" o sumas como "24+90+70", igual que en la hoja. Devuelve número o null.
+  // Accepts "45" or sums such as "24+90+70", as in the sheet. Returns a number or null.
   function evaluar(v) {
     if (v === null || v === undefined || v === '') return null;
     if (typeof v === 'number') return v;
@@ -42,7 +42,7 @@
   const diaSemana = (a, m, d) => new Date(Date.UTC(a, m, d)).getUTCDay();
   const iso = (a, m, d) => `${a}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 
-  // Semanas de domingo a sábado dentro del mes; las que sobran se unen a la última.
+  // Sunday to Saturday weeks inside the month; extra ones are merged into the last.
   function semanas(a, m, max) {
     const out = []; const n = diasDelMes(a, m);
     let ini = 1;
