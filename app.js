@@ -50,27 +50,32 @@
   const nombreMes = m => new Date(2000, m, 1).toLocaleDateString('es', { month: 'long' });
   const moverFecha = n => { const [a, m, d] = partes(fecha); const x = new Date(Date.UTC(a, m, d + n)); fecha = x.toISOString().slice(0, 10); };
 
-  function kpis(dia) {
+  const barra = (v, max) => `<div class="barra ${v >= max ? 'ok' : ''}"><i style="width:${Math.min(100, Math.max(0, (v || 0) / max * 100))}%"></i></div>`;
+  // Panel de objetivos del día, con los mismos umbrales de colores de tu hoja.
+  function resumen(dia) {
     const r = C.calcular(dia);
-    const d = r.despierto === null ? '—' : Math.floor(r.despierto / 60) + 'h ' + (r.despierto % 60) + 'm';
-    return `<div class="kpi"><b>${d}</b><small>Despierto</small></div>
-      <div class="kpi ${r.total ? color(r.total, 599, 500) : ''}"><b>${Math.round(r.total * 100) / 100}</b><small>Min. trabajados</small></div>
-      <div class="kpi ${r.total ? color(r.productividad, .6, .5) : ''}"><b>${pct(r.productividad)}</b><small>Productividad</small></div>
-      <div class="kpi ${r.total ? color(r.cumplimiento, .7, .6) : ''}"><b>${pct(r.cumplimiento)}</b><small>Cumplimiento</small></div>`;
+    const d = r.despierto === null ? 'Anota tus horas para calcular' : `Despierto ${Math.floor(r.despierto / 60)}h ${r.despierto % 60}m`;
+    const estadoDia = !r.total ? ['', 'Sin registrar'] : r.productividad > .6 && r.cumplimiento > .7 ? ['g', 'Objetivo cumplido'] : ['y', 'En progreso'];
+    const obj = (t, texto, v, max) => `<div class="obj"><div class="t"><span>${t}</span><b>${texto}</b></div>${barra(v, max)}</div>`;
+    return `<div class="cabeza"><div><div class="cifra">${r.productividad === null ? '--%' : pct(r.productividad)}</div><small>Productividad. ${d}</small></div><span class="pill ${estadoDia[0]}">${estadoDia[1]}</span></div>
+      ${obj('Productividad, meta 60%', pct(r.productividad), r.productividad, .6)}
+      ${obj('Cumplimiento, meta 70%', pct(r.cumplimiento), r.cumplimiento, .7)}
+      ${obj('Minutos trabajados, meta 600', Math.round(r.total * 100) / 100, r.total, 600)}`;
   }
 
+  const meta = k => (C.METAS.find(x => x[0] === k) || [])[1];
   function vistaDia() {
     const dia = JSON.parse(JSON.stringify(datos[fecha] || { fecha, despertar: null, acostarse: null, actividades: {} }));
     vista.innerHTML = `<div class="fila fecha"><button id="ant" aria-label="Día anterior">‹</button><input type="date" id="f" value="${fecha}"><button id="sig" aria-label="Día siguiente">›</button></div>
-      <div class="kpis" id="kpis">${kpis(dia)}</div>
+      <div class="dos"><div><div class="card" id="kpis">${resumen(dia)}</div>
       <div class="card horas"><div><label for="despertar">Wake up</label><input type="time" id="despertar" value="${esc(dia.despertar)}"></div>
-        <div><label for="acostarse">Go to bed</label><input type="time" id="acostarse" value="${esc(dia.acostarse)}"></div></div>
-      <div class="card">${C.ACTIVIDADES.map(([k, n]) => `<div class="act"><label for="a_${k}">${n}</label>
+        <div><label for="acostarse">Go to bed</label><input type="time" id="acostarse" value="${esc(dia.acostarse)}"></div></div></div>
+      <div class="card"><h2>Actividades</h2>${C.ACTIVIDADES.map(([k, n]) => `<div class="act"><label for="a_${k}">${n}${meta(k) ? `<small>Meta ${meta(k)} min</small><span id="p_${k}">${barra(C.evaluar(dia.actividades[k]), meta(k))}</span>` : ''}</label>
         <input id="a_${k}" data-k="${k}" inputmode="decimal" autocomplete="off" placeholder="min" value="${esc(dia.actividades[k])}">
         <button data-na="${k}" class="${C.evaluar(dia.actividades[k]) === 0 ? 'on' : ''}" title="No aplica hoy">N/A</button></div>`).join('')}
         <p class="nota">Minutos. Puedes escribir sumas como 20+15. N/A guarda un 0 (no cuenta en el cumplimiento).</p>
-        <button id="resto">Marcar las vacías como N/A</button></div>`;
-    const refrescar = () => { $('#kpis').innerHTML = kpis(dia); vista.querySelectorAll('[data-na]').forEach(b => b.classList.toggle('on', C.evaluar(dia.actividades[b.dataset.na]) === 0)); };
+        <button id="resto">Marcar las vacías como N/A</button></div></div>`;
+    const refrescar = () => { $('#kpis').innerHTML = resumen(dia); C.METAS.forEach(([k, m]) => { $('#p_' + k).innerHTML = barra(C.evaluar(dia.actividades[k]), m); }); vista.querySelectorAll('[data-na]').forEach(b => b.classList.toggle('on', C.evaluar(dia.actividades[b.dataset.na]) === 0)); };
     const poner = (k, v) => { if (v === '') delete dia.actividades[k]; else dia.actividades[k] = v; };
     const teclado = e => {
       const i = e.target;
@@ -154,7 +159,7 @@
     vista.innerHTML = `<div class="fila fecha"><button id="ant" aria-label="Año anterior">‹</button><b>${a}</b><button id="sig" aria-label="Año siguiente">›</button></div>
       <div class="kpis"><div class="kpi"><b>${dias}</b><small>Días registrados</small></div><div class="kpi"><b>${pct(np ? prod / np : null)}</b><small>Productividad media</small></div>
       <div class="kpi"><b>${pct(dias ? cump / dias : null)}</b><small>Cumplimiento medio</small></div><div class="kpi"><b>${Math.round(suma.reduce((x, s) => x + (s.total || 0), 0) / 60)}</b><small>Horas totales</small></div></div>
-      ${grafico('total', 'Total time worked')}${C.ACTIVIDADES.map(([k, t]) => grafico(k, t)).join('')}`;
+      <div class="graficos">${grafico('total', 'Total time worked')}${C.ACTIVIDADES.map(([k, t]) => grafico(k, t)).join('')}</div>`;
     botonesPeriodo(12);
   }
 
@@ -226,7 +231,7 @@
   function ir(v) { actual = v; pintar(); }
 
   function login() {
-    vista.innerHTML = `<form class="login card"><h2>Entrar</h2><input type="email" id="em" placeholder="Correo" autocomplete="username" required><input type="password" id="pw" placeholder="Contraseña" autocomplete="current-password" required><button class="pri">Entrar</button><p class="nota" id="err"></p></form>`;
+    vista.innerHTML = `<form class="login card"><h2>Tu día, medido como una cuenta de trading</h2><p class="nota">Entra para registrar y ver tu progreso.</p><input type="email" id="em" placeholder="Correo" autocomplete="username" required><input type="password" id="pw" placeholder="Contraseña" autocomplete="current-password" required><button class="pri">Entrar</button><p class="nota" id="err"></p></form>`;
     vista.querySelector('form').onsubmit = async e => {
       e.preventDefault();
       const { data, error } = await sb.auth.signInWithPassword({ email: $('#em').value, password: $('#pw').value });
