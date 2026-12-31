@@ -80,3 +80,17 @@ form.login h2{font-size:30px;line-height:1.15;margin:0}
 .meta button:not(.pri){color:var(--sub)}.meta .quitar:hover{color:var(--rojo);border-color:var(--rojo)}
 .meta>span{font-weight:600}
 @media(min-width:620px){#goals .meta{grid-template-columns:1fr 90px 210px 90px}#nueva .meta{grid-template-columns:1fr 90px 210px 90px}}
+.kpis.five{grid-template-columns:repeat(2,1fr)}.kpis.five .kpi:last-child{grid-column:1/-1}
+@media(min-width:760px){.kpis.five{grid-template-columns:repeat(5,1fr)}.kpis.five .kpi:last-child{grid-column:auto}}
+.toolbar{justify-content:space-between;margin-bottom:14px}
+button.sel{background:var(--line);border-color:var(--azul)}
+.student summary{display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;list-style:none}
+.student summary::-webkit-details-marker{display:none}
+.student summary b{display:block;font-size:17px}.student small{display:block;color:var(--sub)}
+.student[open] summary{margin-bottom:12px}
+.lesson{display:grid;grid-template-columns:minmax(0,1fr) 92px auto;gap:8px;align-items:center;border-top:1px solid var(--line);padding:10px 0}
+button.status{font-weight:800;font-size:13px}button.status.g{color:var(--verde)}button.status.y{color:var(--amar)}
+.student>button.pri{width:100%;margin-top:8px}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}.fields .wide{grid-column:1/-1}
+.fields label{display:flex;flex-direction:column;gap:5px}.fields input,.fields select{width:100%;min-width:0}
+.fields label.check{flex-direction:row;align-items:center;align-self:end;padding-bottom:10px;color:var(--txt)}.fields label.check input{width:20px;height:20px}
