@@ -22,10 +22,17 @@
   }
   const minutosHora = t => { if (!t) return null; const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 
-  function calcular(dia) {
+  // Each activity has periods [from, to): adding or removing one only affects days from that date on.
+  const BASE = ACTIVIDADES.map(([k, n]) => ({ k, n, p: [[null, null]] }));
+  const activa = (a, fecha) => a.p.some(([d, h]) => (!d || fecha >= d) && (!h || fecha < h));
+  // Activities of one day: the active ones, plus any that already has something written on that day.
+  const activasEn = (lista, fecha, acts) => lista.filter(a => activa(a, fecha) || evaluar(acts?.[a.k]) !== null);
+
+  function calcular(dia, lista = BASE) {
     const acts = (dia && dia.actividades) || {};
+    const delDia = activasEn(lista, (dia && dia.fecha) || '9999-12-31', acts);
     let total = 0, hechas = 0, noAplica = 0;
-    for (const [k] of ACTIVIDADES) {
+    for (const { k } of delDia) {
       const n = evaluar(acts[k]);
       if (n === null || Number.isNaN(n)) continue;
       total += n;
@@ -34,7 +41,7 @@
     }
     const w = minutosHora(dia && dia.despertar), b = minutosHora(dia && dia.acostarse);
     const despierto = w === null || b === null ? null : (b < w ? b + 1440 - w : b - w);
-    const aplican = ACTIVIDADES.length - noAplica;
+    const aplican = delDia.length - noAplica;
     return { total, despierto, productividad: despierto ? total / despierto : null, cumplimiento: aplican ? hechas / aplican : null };
   }
 
@@ -50,11 +57,11 @@
     while (out.length > max) { const u = out.pop(); out[out.length - 1][1] = u[1]; }
     return out;
   }
-  function diasMeta(a, m, ini, fin, finde) {
+  function diasMeta(a, m, ini, fin, finde, actividad) {
     let c = 0;
-    for (let d = ini; d <= fin; d++) { const w = diaSemana(a, m, d); if (finde || (w > 0 && w < 6)) c++; }
+    for (let d = ini; d <= fin; d++) { const w = diaSemana(a, m, d); if ((finde || (w > 0 && w < 6)) && (!actividad || activa(actividad, iso(a, m, d)))) c++; }
     return c;
   }
-  const api = { ACTIVIDADES, METAS, MESES, SEMANAS, evaluar, calcular, minutosHora, diasDelMes, diaSemana, iso, semanas, diasMeta };
+  const api = { BASE, activa, activasEn, ACTIVIDADES, METAS, MESES, SEMANAS, evaluar, calcular, minutosHora, diasDelMes, diaSemana, iso, semanas, diasMeta };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(this);
