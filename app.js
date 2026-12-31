@@ -2,10 +2,16 @@
   const C = window.Core, $ = s => document.querySelector(s), vista = $('#vista');
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const hoy = () => { const d = new Date(); return C.iso(d.getFullYear(), d.getMonth(), d.getDate()); };
-  let metas = C.METAS, sb, uid, actual = 'dia', fecha = hoy(), datos = {}, anioCargado = null, reloj, enviando = null;
+  let lista = C.BASE, objetivos = {}, editando = false, sb, uid, actual = 'dia', fecha = hoy(), datos = {}, anioCargado = null, reloj, enviando = null;
 
-  // Saved goals live in your Supabase user profile, so every device sees the same ones.
-  const leerMetas = g => C.METAS.map(([k, m, d]) => [k, g?.[k]?.min ?? m, g?.[k]?.daily ?? d]);
+  // Activities and goals live in your Supabase user profile, so every device sees the same ones.
+  function leerAjustes(meta) {
+    lista = meta?.activities?.length ? meta.activities : C.BASE;
+    objetivos = Object.fromEntries(C.METAS.map(([k, min, daily]) => [k, { min, daily }]));
+    Object.assign(objetivos, meta?.goals || {});
+  }
+  const meta = k => objetivos[k]?.min || 0;
+  const cadaDia = k => !!objetivos[k]?.daily;
   const estado = t => { $('#estado').textContent = t; };
   const clavePend = () => 'pendientes_' + uid;
   const pendientes = () => { try { return JSON.parse(localStorage.getItem(clavePend())) || {}; } catch (e) { return {}; } };
@@ -55,7 +61,7 @@
   const barra = (v, max) => `<div class="barra ${v >= max ? 'ok' : ''}"><i style="width:${Math.min(100, Math.max(0, (v || 0) / max * 100))}%"></i></div>`;
   // Daily targets panel, with the same colour thresholds as your sheet.
   function resumen(dia) {
-    const r = C.calcular(dia);
+    const r = C.calcular(dia, lista);
     const estadoDia = !r.total ? ['', 'No entries yet'] : r.productividad > .6 && r.cumplimiento > .7 ? ['g', 'Target reached'] : ['y', 'In progress'];
     const obj = (t, texto, v, max) => `<div class="obj"><div class="t"><span>${t}</span><b>${texto}</b></div>${barra(v, max)}</div>`;
     return `<div class="cabeza"><div><div class="cifra">${r.productividad === null ? '--%' : pct(r.productividad)}</div><small>Productivity</small></div><span class="pill ${estadoDia[0]}">${estadoDia[1]}</span></div>
@@ -64,22 +70,21 @@
       ${obj('Minutes worked, target 600', Math.round(r.total * 100) / 100, r.total, 600)}`;
   }
 
-  const meta = k => (metas.find(x => x[0] === k) || [])[1];
-  const cadaDia = k => (metas.find(x => x[0] === k) || [])[2];
-  const despiertoTexto = dia => { const t = C.calcular(dia).despierto; return t === null ? '--' : `${Math.floor(t / 60)}h ${t % 60}m`; };
+  const despiertoTexto = dia => { const t = C.calcular(dia, lista).despierto; return t === null ? '--' : `${Math.floor(t / 60)}h ${t % 60}m`; };
   function vistaDia() {
     const dia = JSON.parse(JSON.stringify(datos[fecha] || { fecha, despertar: null, acostarse: null, actividades: {} }));
+    const delDia = C.activasEn(lista, fecha, dia.actividades);
     vista.innerHTML = `<div class="fila fecha"><button id="ant" aria-label="Previous day">‹</button><input type="date" id="f" value="${fecha}"><button id="sig" aria-label="Next day">›</button></div>
       <div class="dos"><div><div class="card" id="kpis">${resumen(dia)}</div>
       <div class="card horas"><div><label for="despertar">Wake up</label><input type="time" id="despertar" value="${esc(dia.despertar)}"></div>
         <div><label for="acostarse">Go to bed</label><input type="time" id="acostarse" value="${esc(dia.acostarse)}"></div>
         <div class="despierto"><span>Total time awake</span><b id="awake">${despiertoTexto(dia)}</b></div></div></div>
-      <div class="card"><h2>Activities</h2>${C.ACTIVIDADES.map(([k, n]) => `<div class="act"><label for="a_${k}">${n}${meta(k) ? `<small>Goal ${meta(k)} min, ${cadaDia(k) ? 'every day' : 'weekdays'}</small><span id="p_${k}">${barra(C.evaluar(dia.actividades[k]), meta(k))}</span>` : ''}</label>
+      <div class="card"><h2>Activities</h2>${delDia.map(({ k, n }) => `<div class="act"><label for="a_${k}">${esc(n)}${meta(k) ? `<small>Goal ${meta(k)} min, ${cadaDia(k) ? 'every day' : 'weekdays'}</small><span id="p_${k}">${barra(C.evaluar(dia.actividades[k]), meta(k))}</span>` : ''}</label>
         <input id="a_${k}" data-k="${k}" inputmode="decimal" autocomplete="off" placeholder="min" value="${esc(dia.actividades[k])}">
         <button data-na="${k}" class="${C.evaluar(dia.actividades[k]) === 0 ? 'on' : ''}" title="Not applicable today">N/A</button></div>`).join('')}
         <p class="nota">Minutes. You can type sums like 20+15. N/A saves a 0, which is left out of accomplishment.</p>
         <button id="resto">Mark empty ones as N/A</button></div></div>`;
-    const refrescar = () => { $('#kpis').innerHTML = resumen(dia); $('#awake').textContent = despiertoTexto(dia); metas.forEach(([k, m]) => { $('#p_' + k).innerHTML = barra(C.evaluar(dia.actividades[k]), m); }); vista.querySelectorAll('[data-na]').forEach(b => b.classList.toggle('on', C.evaluar(dia.actividades[b.dataset.na]) === 0)); };
+    const refrescar = () => { $('#kpis').innerHTML = resumen(dia); $('#awake').textContent = despiertoTexto(dia); delDia.forEach(({ k }) => { if (meta(k)) $('#p_' + k).innerHTML = barra(C.evaluar(dia.actividades[k]), meta(k)); }); vista.querySelectorAll('[data-na]').forEach(b => b.classList.toggle('on', C.evaluar(dia.actividades[b.dataset.na]) === 0)); };
     const poner = (k, v) => { if (v === '') delete dia.actividades[k]; else dia.actividades[k] = v; };
     const teclado = e => {
       const i = e.target;
@@ -98,7 +103,7 @@
       poner(k, on ? '' : 0); $('#a_' + k).value = on ? '' : 0; $('#a_' + k).classList.remove('mal'); cambiar(dia); refrescar();
     });
     $('#resto').onclick = () => {
-      for (const [k] of C.ACTIVIDADES) if (dia.actividades[k] === undefined) { dia.actividades[k] = 0; $('#a_' + k).value = 0; }
+      for (const { k } of delDia) if (dia.actividades[k] === undefined) { dia.actividades[k] = 0; $('#a_' + k).value = 0; }
       cambiar(dia); refrescar();
     };
     $('#f').onchange = e => { if (e.target.value) { fecha = e.target.value; pintar(); } };
@@ -116,7 +121,8 @@
   function vistaMes() {
     const [a, m] = partes(fecha), n = C.diasDelMes(a, m);
     const dias = Array.from({ length: n }, (_, i) => datos[C.iso(a, m, i + 1)]);
-    const res = dias.map(d => d ? C.calcular(d) : null);
+    const res = dias.map(d => d ? C.calcular(d, lista) : null);
+    const delMes = lista.filter(x => dias.some((d, i) => C.activasEn([x], C.iso(a, m, i + 1), d?.actividades).length));
     const fila = (t, f, cls) => `<tr><td>${t}</td>${dias.map((d, i) => `<td class="${d && cls ? cls(res[i]) : ''}">${d ? esc(f(d, res[i])) : ''}</td>`).join('')}</tr>`;
     vista.innerHTML = selectorMes() + `<div class="card scroll"><table><thead><tr><th></th>${dias.map((_, i) => `<th><a href="#" data-d="${i + 1}" style="color:inherit">${i + 1}</a></th>`).join('')}</tr></thead><tbody>
       ${fila('Wake up', d => d.despertar || '')}${fila('Go to bed', d => d.acostarse || '')}
@@ -124,7 +130,7 @@
       ${fila('Time worked', (d, r) => Math.round(r.total * 100) / 100, r => color(r.total, 599, 500))}
       ${fila('Productivity', (d, r) => pct(r.productividad), r => color(r.productividad, .6, .5))}
       ${fila('Accomplishment', (d, r) => pct(r.cumplimiento), r => color(r.cumplimiento, .7, .6))}
-      ${C.ACTIVIDADES.map(([k, t]) => fila(t, d => { const v = C.evaluar(d.actividades[k]); return v === null ? '' : Math.round(v * 100) / 100; })).join('')}
+      ${delMes.map(({ k, n }) => fila(esc(n), d => { const v = C.evaluar(d.actividades[k]); return v === null ? '' : Math.round(v * 100) / 100; })).join('')}
     </tbody></table></div><p class="nota">Tap a day number to edit it.</p>`;
     botonesPeriodo(1);
     vista.querySelectorAll('[data-d]').forEach(e => e.onclick = ev => { ev.preventDefault(); fecha = C.iso(a, m, +e.dataset.d); ir('dia'); });
@@ -132,33 +138,77 @@
 
   function vistaMetas() {
     const [a, m] = partes(fecha), sem = C.semanas(a, m, m < 3 ? 4 : 5), ultimo = C.diasDelMes(a, m);
-    const nombres = Object.fromEntries(C.ACTIVIDADES);
     const redondo = v => Math.round(v * 100) / 100;
-    const filas = metas.map(([k, min, finde]) => {
+    const filas = lista.filter(x => meta(x.k) && C.diasMeta(a, m, 1, ultimo, cadaDia(x.k), x)).map(x => {
+      const min = meta(x.k), finde = cadaDia(x.k);
       let hecho = 0;
       const difs = sem.map(([i, f]) => {
-        let s = 0; for (let d = i; d <= f; d++) s += C.evaluar(datos[C.iso(a, m, d)]?.actividades[k]) || 0;
+        let s = 0; for (let d = i; d <= f; d++) s += C.evaluar(datos[C.iso(a, m, d)]?.actividades[x.k]) || 0;
         hecho += s;
-        return redondo(s - min * C.diasMeta(a, m, i, f, finde));
+        return redondo(s - min * C.diasMeta(a, m, i, f, finde, x));
       });
-      const dias = C.diasMeta(a, m, 1, ultimo, finde), total = min * dias, saldo = redondo(hecho - total);
-      return `<tr><td>${nombres[k]}</td><td>${dias}</td><td>${total}</td><td>${redondo(hecho)}</td>${[...difs, saldo].map(v => `<td class="${v >= 0 ? 'g' : 'r'}">${v}</td>`).join('')}</tr>`;
+      const dias = C.diasMeta(a, m, 1, ultimo, finde, x), total = min * dias;
+      return `<tr><td>${esc(x.n)}</td><td>${dias}</td><td>${total}</td><td>${redondo(hecho)}</td>${[...difs, redondo(hecho - total)].map(v => `<td class="${v >= 0 ? 'g' : 'r'}">${v}</td>`).join('')}</tr>`;
     });
-    vista.innerHTML = selectorMes() + `<div class="card scroll"><table><thead><tr><th>Activity</th><th>Days</th><th>Month goal</th><th>Done</th>${sem.map(([i, f], w) => `<th>W${w + 1}<br><small>${i}–${f}</small></th>`).join('')}<th>Balance</th></tr></thead><tbody>${filas.join('')}</tbody></table></div>
-      <p class="nota">Minutes ahead (green) or missing (red). Weeks that are not over yet show as negative.</p>
-      <form class="card" id="goals"><h2>Edit goals</h2>${metas.map(([k, min, finde]) => `<div class="meta"><label for="m_${k}">${nombres[k]}</label>
-        <input id="m_${k}" type="number" min="0" max="1440" required value="${min}" aria-label="${nombres[k]} minutes per day">
-        <select id="d_${k}" aria-label="${nombres[k]} days per week"><option value="1" ${finde ? 'selected' : ''}>7 days a week</option><option value="0" ${finde ? '' : 'selected'}>Weekdays only (5)</option></select></div>`).join('')}
-        <p class="nota">Minutes per day. New goals also apply to past months on this page.</p>
-        <button class="pri">Save goals</button> <span class="nota" id="gmsg" role="status"></span></form>`;
+    vista.innerHTML = selectorMes() + `<div class="fila herramientas"><button id="editar" aria-expanded="${editando}" aria-controls="editor">${editando ? 'Close editor' : 'Edit goals and activities'}</button></div>
+      <div id="editor">${editando ? editor() : ''}</div>
+      <div class="card scroll"><table><thead><tr><th>Activity</th><th>Days</th><th>Month goal</th><th>Done</th>${sem.map(([i, f], w) => `<th>W${w + 1}<br><small>${i}–${f}</small></th>`).join('')}<th>Balance</th></tr></thead><tbody>${filas.join('')}</tbody></table></div>
+      <p class="nota">Minutes ahead (green) or missing (red). Weeks that are not over yet show as negative.</p>`;
     botonesPeriodo(1);
-    $('#goals').onsubmit = async e => {
+    $('#editar').onclick = () => { editando = !editando; vistaMetas(); };
+    if (editando) activarEditor();
+  }
+
+  const opciones = cada => `<option value="1" ${cada ? 'selected' : ''}>7 days a week</option><option value="0" ${cada ? '' : 'selected'}>Weekdays only (5)</option>`;
+  const vigente = x => C.activa(x, hoy());
+  function editor() {
+    const quitadas = lista.filter(x => !vigente(x));
+    return `<form class="card" id="goals"><h2>Goals and activities</h2>${lista.filter(vigente).map(x => `<div class="meta" data-k="${x.k}"><label for="m_${x.k}">${esc(x.n)}</label>
+        <input id="m_${x.k}" type="number" min="0" max="1440" value="${meta(x.k) || ''}" placeholder="none" aria-label="${esc(x.n)}, goal in minutes per day">
+        <select id="d_${x.k}" aria-label="${esc(x.n)}, days per week">${opciones(cadaDia(x.k))}</select>
+        <button type="button" class="quitar" data-quitar="${x.k}">Remove</button></div>`).join('')}
+      <p class="nota">Goals are minutes per day; leave one empty for no goal. New goals also apply to past months on this page.</p>
+      <button class="pri">Save goals</button> <span class="nota" id="gmsg" role="status"></span></form>
+    <form class="card" id="nueva"><h2>Add an activity</h2><div class="meta"><input id="nn" maxlength="40" required placeholder="Activity name" aria-label="Activity name">
+        <input id="nm" type="number" min="0" max="1440" placeholder="none" aria-label="Goal in minutes per day"><select id="nd" aria-label="Days per week">${opciones(false)}</select><button class="pri">Add</button></div>
+      <p class="nota">It counts from today. Earlier days keep their productivity and accomplishment.</p></form>
+    ${quitadas.length ? `<div class="card"><h2>Removed activities</h2>${quitadas.map(x => `<div class="meta"><span>${esc(x.n)}</span><button type="button" data-volver="${x.k}">Restore</button></div>`).join('')}</div>` : ''}`;
+  }
+
+  function leerFormulario() {
+    const goals = { ...objetivos };
+    vista.querySelectorAll('#goals [data-k]').forEach(f => { const k = f.dataset.k; goals[k] = { min: +$('#m_' + k).value || 0, daily: $('#d_' + k).value === '1' }; });
+    return goals;
+  }
+  async function guardarAjustes(activities, goals, aviso) {
+    const msg = $('#gmsg'); msg.textContent = 'Saving…';
+    const { error } = await sb.auth.updateUser({ data: { activities, goals } });
+    if (error) { msg.textContent = 'Not saved: ' + error.message; return; }
+    leerAjustes({ activities, goals }); vistaMetas(); $('#gmsg').textContent = aviso;
+  }
+  const copia = () => JSON.parse(JSON.stringify(lista));
+  function activarEditor() {
+    $('#goals').onsubmit = e => { e.preventDefault(); guardarAjustes(copia(), leerFormulario(), 'Goals saved ✓'); };
+    vista.querySelectorAll('[data-quitar]').forEach(b => b.onclick = () => {
+      const l = copia(), x = l.find(y => y.k === b.dataset.quitar);
+      if (!confirm(`Remove "${x.n}" from today on? Earlier days keep it.`)) return;
+      const ultimo = x.p[x.p.length - 1];
+      if (ultimo[0] === hoy()) x.p.pop(); else ultimo[1] = hoy();
+      guardarAjustes(l, leerFormulario(), 'Activity removed ✓');
+    });
+    vista.querySelectorAll('[data-volver]').forEach(b => b.onclick = () => {
+      const l = copia(), x = l.find(y => y.k === b.dataset.volver), ultimo = x.p[x.p.length - 1];
+      if (ultimo && ultimo[1] === hoy()) ultimo[1] = null; else x.p.push([hoy(), null]);
+      guardarAjustes(l, leerFormulario(), 'Activity restored ✓');
+    });
+    $('#nueva').onsubmit = e => {
       e.preventDefault();
-      const goals = Object.fromEntries(metas.map(([k]) => [k, { min: +$('#m_' + k).value, daily: $('#d_' + k).value === '1' }]));
-      $('#gmsg').textContent = 'Saving…';
-      const { error } = await sb.auth.updateUser({ data: { goals } });
-      if (error) { $('#gmsg').textContent = 'Goals not saved: ' + error.message; return; }
-      metas = leerMetas(goals); vistaMetas(); $('#gmsg').textContent = 'Goals saved ✓';
+      const n = $('#nn').value.trim(); if (!n) return;
+      const l = copia();
+      if (l.some(x => x.n.toLowerCase() === n.toLowerCase())) { $('#gmsg').textContent = `"${n}" already exists. If you removed it, use Restore.`; return; }
+      const k = 'x' + Date.now().toString(36);
+      l.push({ k, n, p: [[hoy(), null]] });
+      guardarAjustes(l, { ...leerFormulario(), [k]: { min: +$('#nm').value || 0, daily: $('#nd').value === '1' } }, 'Activity added ✓');
     };
   }
 
@@ -167,9 +217,9 @@
     const suma = Array.from({ length: 12 }, () => ({}));
     let dias = 0, prod = 0, cump = 0, np = 0;
     for (const d of Object.values(datos)) {
-      const [, m] = partes(d.fecha), r = C.calcular(d);
+      const [, m] = partes(d.fecha), r = C.calcular(d, lista);
       suma[m].total = (suma[m].total || 0) + r.total;
-      for (const [k] of C.ACTIVIDADES) suma[m][k] = (suma[m][k] || 0) + (C.evaluar(d.actividades[k]) || 0);
+      for (const { k } of lista) suma[m][k] = (suma[m][k] || 0) + (C.evaluar(d.actividades[k]) || 0);
       if (r.total > 0) { dias++; cump += r.cumplimiento || 0; if (r.productividad !== null) { prod += r.productividad; np++; } }
     }
     const grafico = (k, t) => {
@@ -179,7 +229,7 @@
     vista.innerHTML = `<div class="fila fecha"><button id="ant" aria-label="Previous year">‹</button><b>${a}</b><button id="sig" aria-label="Next year">›</button></div>
       <div class="kpis"><div class="kpi"><b>${dias}</b><small>Days logged</small></div><div class="kpi"><b>${pct(np ? prod / np : null)}</b><small>Average productivity</small></div>
       <div class="kpi"><b>${pct(dias ? cump / dias : null)}</b><small>Average accomplishment</small></div><div class="kpi"><b>${Math.round(suma.reduce((x, s) => x + (s.total || 0), 0) / 60)}</b><small>Total hours</small></div></div>
-      <div class="graficos">${grafico('total', 'Total time worked')}${C.ACTIVIDADES.map(([k, t]) => grafico(k, t)).join('')}</div>`;
+      <div class="graficos">${grafico('total', 'Total time worked')}${lista.filter(x => x.p.some(([d, h]) => (!d || d <= a + '-12-31') && (!h || h > a + '-01-01')) || suma.some(s => s[x.k])).map(x => grafico(x.k, esc(x.n))).join('')}</div>`;
     botonesPeriodo(12);
   }
 
@@ -226,7 +276,7 @@
         const d = await sb.storage.from('plantillas').download(`${uid}/${p.nombre}`);
         if (d.error) throw d.error;
         await cargarAnio(anio, true);
-        const blob = await window.Excel.exportar(JSZip, await d.data.arrayBuffer(), p.anio, anio, Object.values(datos), metas);
+        const blob = await window.Excel.exportar(JSZip, await d.data.arrayBuffer(), p.anio, anio, Object.values(datos), C.METAS.map(([k]) => [k, meta(k), cadaDia(k)]), lista);
         const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `Daily Follow Up ${anio}.xlsx`; link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 10000);
         msg('Downloaded. In Google Drive: New, File upload, then open it with Google Sheets.');
@@ -259,7 +309,7 @@
     };
   }
   async function entrar(user) {
-    uid = user.id; metas = leerMetas(user.user_metadata?.goals); $('#nav').hidden = false;
+    uid = user.id; leerAjustes(user.user_metadata); $('#nav').hidden = false;
     await pintar(); enviar();
   }
 
@@ -276,8 +326,8 @@
     document.addEventListener('visibilitychange', async () => {
       if (!uid) return;
       const ok = await enviar();
-      if (document.visibilityState === 'visible') { const u = await sb.auth.getUser(); if (u.data?.user) metas = leerMetas(u.data.user.user_metadata?.goals); }
-      if (document.visibilityState === 'visible' && ok && actual !== 'datos') pintar(true);
+      if (document.visibilityState === 'visible') { const u = await sb.auth.getUser(); if (u.data?.user) leerAjustes(u.data.user.user_metadata); }
+      if (document.visibilityState === 'visible' && ok && actual !== 'datos' && !(actual === 'metas' && editando)) pintar(true);
     });
   }
   iniciar();
