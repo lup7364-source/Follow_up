@@ -159,7 +159,7 @@
     if (editando) activarEditor();
   }
 
-  const opciones = cada => `<option value="1" ${cada ? 'selected' : ''}>7 days a week</option><option value="0" ${cada ? '' : 'selected'}>Weekdays only (5)</option>`;
+  const opciones = cada => `<option value="1" ${cada ? 'selected' : ''}>Every day (7)</option><option value="0" ${cada ? '' : 'selected'}>Mon to Fri (5)</option>`;
   const vigente = x => C.activa(x, hoy());
   function editor() {
     const quitadas = lista.filter(x => !vigente(x));
@@ -303,7 +303,7 @@
       } });
   }
 
-  const VISTAS = { clases: vistaClases, dia: vistaDia, mes: vistaMes, metas: vistaMetas, anio: vistaAnio, datos: vistaDatos };
+  const VISTAS = { objetivos: () => window.Objectives.view({ sb, vista, esc }), clases: vistaClases, dia: vistaDia, mes: vistaMes, metas: vistaMetas, anio: vistaAnio, datos: vistaDatos };
   async function pintar(forzar) {
     try {
       await cargarAnio(partes(fecha)[0], forzar);
@@ -342,7 +342,7 @@
       if (!uid) return;
       const ok = await enviar();
       if (document.visibilityState === 'visible') { const u = await sb.auth.getUser(); if (u.data?.user) leerAjustes(u.data.user.user_metadata); }
-      if (document.visibilityState === 'visible' && ok && actual !== 'datos' && !(actual === 'metas' && editando) && !(actual === 'clases' && window.Classes.busy())) pintar(true);
+      if (document.visibilityState === 'visible' && ok && actual !== 'datos' && !(actual === 'metas' && editando) && !(actual === 'clases' && window.Classes.busy()) && !(actual === 'objetivos' && window.Objectives.busy())) pintar(true);
     });
   }
   iniciar();
