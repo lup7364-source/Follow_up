@@ -28,7 +28,16 @@
   // Activities of one day: the active ones, plus any that already has something written on that day.
   const activasEn = (lista, fecha, acts) => lista.filter(a => activa(a, fecha) || evaluar(acts?.[a.k]) !== null);
 
-  function calcular(dia, lista = BASE) {
+  // From 2027 on, activities with a goal always count: a 0 does not take them out of accomplishment.
+  const REGLA_DESDE = '2027-01-01';
+  function sinCeros(dia, obligatorias) {
+    if (!(dia.fecha >= REGLA_DESDE)) return dia;
+    const actividades = { ...dia.actividades };
+    for (const k of obligatorias) if (evaluar(actividades[k]) === 0) delete actividades[k];
+    return { ...dia, actividades };
+  }
+
+  function calcular(dia, lista = BASE, obligatorias = new Set()) {
     const acts = (dia && dia.actividades) || {};
     const delDia = activasEn(lista, (dia && dia.fecha) || '9999-12-31', acts);
     let total = 0, hechas = 0, noAplica = 0;
@@ -37,7 +46,7 @@
       if (n === null || Number.isNaN(n)) continue;
       total += n;
       if (n > 0) hechas++;
-      if (n === 0) noAplica++;
+      if (n === 0 && !(dia.fecha >= REGLA_DESDE && obligatorias.has(k))) noAplica++;
     }
     const w = minutosHora(dia && dia.despertar), b = minutosHora(dia && dia.acostarse);
     const despierto = w === null || b === null ? null : (b < w ? b + 1440 - w : b - w);
@@ -62,6 +71,6 @@
     for (let d = ini; d <= fin; d++) { const w = diaSemana(a, m, d); if ((finde || (w > 0 && w < 6)) && (!actividad || activa(actividad, iso(a, m, d)))) c++; }
     return c;
   }
-  const api = { BASE, activa, activasEn, ACTIVIDADES, METAS, MESES, SEMANAS, evaluar, calcular, minutosHora, diasDelMes, diaSemana, iso, semanas, diasMeta };
+  const api = { BASE, REGLA_DESDE, sinCeros, activa, activasEn, ACTIVIDADES, METAS, MESES, SEMANAS, evaluar, calcular, minutosHora, diasDelMes, diaSemana, iso, semanas, diasMeta };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(this);
