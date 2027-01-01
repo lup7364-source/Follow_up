@@ -134,3 +134,10 @@ input[type=file]{width:100%}
   th:first-child,td:first-child{white-space:normal;max-width:118px}
 }
 @media(max-width:379px){.horas,.fields{grid-template-columns:minmax(0,1fr)}.fields label.check{align-self:start;padding-bottom:0}}
+/* ---------- Add minutes button ---------- */
+.act{grid-template-columns:minmax(0,1fr) 96px 48px 52px}
+.act button.mas{font-size:22px;line-height:1;padding:8px 0;color:var(--cielo)}
+.act em{display:block;font-style:normal;font-size:12px;color:var(--verde);font-weight:700}
+.act button.pri{font-size:14px;padding:10px 18px;color:#fff}
+.sumar{grid-column:1/-1;display:flex;gap:8px}.sumar[hidden]{display:none}.act .sumar input{flex:1;min-width:0;text-align:left}
+@media(max-width:599px){.act{grid-template-columns:minmax(0,1fr) 52px 56px}.act em{flex-basis:100%}}
