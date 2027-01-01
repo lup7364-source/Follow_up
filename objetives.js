@@ -23,8 +23,8 @@
     const card = o => `<div class="card objective" data-id="${o.id}">
         <div class="ohead"><b>${esc(o.title)}</b><span class="pill ${progress(o) === 100 ? 'g' : ''}">${progress(o)}%</span></div>${bar(progress(o))}
         ${o.steps.map((s, i) => `<div class="step"><label><input type="checkbox" data-step="${i}" ${s.done ? 'checked' : ''}><span>${esc(s.text)}</span></label>
-          <button data-remove="${i}" aria-label="Remove step ${esc(s.text)}">×</button></div>`).join('')}
-        ${progress(o) < 100 ? `<form class="addstep"><input type="text" maxlength="120" placeholder="Add a small step" aria-label="New step for ${esc(o.title)}"><button>Add</button></form>` : ''}
+          <button data-remove="${i}" aria-label="Remove sub-goal ${esc(s.text)}">×</button></div>`).join('')}
+        ${progress(o) < 100 ? `<form class="addstep"><input type="text" maxlength="120" placeholder="Add a sub-goal" aria-label="New sub-goal for ${esc(o.title)}"><button>Add</button></form>` : ''}
         <div class="fila actions">${!o.steps.length ? `<button data-done>${o.done ? 'Move back to active' : 'Mark as achieved'}</button>` : ''}<button data-delete>Delete</button></div></div>`;
 
     vista.innerHTML = `<div class="card"><div class="cabeza"><div><div class="cifra">${overall}%</div><small>My ${YEAR} goals: ${done.length} of ${list.length} achieved</small></div></div>${bar(overall)}</div>
@@ -32,7 +32,7 @@
         <button class="pri" id="newobj" aria-expanded="${adding}">${adding ? 'Close' : 'Add objective'}</button></div>
       ${adding ? `<form class="card" id="objform"><h2>New objective</h2><div class="fields">
         <label class="wide">Objective<input type="text" id="ot" required maxlength="160"></label>
-        <label class="wide">Small steps, one per line (optional)<textarea id="os" rows="4"></textarea></label></div><button class="pri">Save objective</button></form>` : ''}
+        <label class="wide">Sub-goals, one per line (optional)<textarea id="os" rows="4"></textarea></label></div><button class="pri">Save objective</button></form>` : ''}
       <p class="nota" id="omsg" role="status">${note}</p>
       ${active.map(card).join('') || `<div class="card"><p>${list.length ? 'All your objectives are achieved.' : `Write your first objective for ${YEAR}.`}</p></div>`}
       ${showDone && done.length ? `<h2>Achieved</h2>${done.map(card).join('')}` : ''}`;
@@ -64,7 +64,7 @@
       const after = () => progress(o) === 100 ? 'Achieved! You can find it under the Achieved button.' : '';
       el.querySelectorAll('[data-step]').forEach(c => c.onchange = () => { o.steps[+c.dataset.step].done = c.checked; save(o, after()); });
       el.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => {
-        if (!confirm(`Remove the step "${o.steps[+b.dataset.remove].text}"?`)) return;
+        if (!confirm(`Remove the sub-goal "${o.steps[+b.dataset.remove].text}"?`)) return;
         o.steps.splice(+b.dataset.remove, 1); save(o, after());
       });
       const form = el.querySelector('.addstep');
