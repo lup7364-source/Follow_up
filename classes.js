@@ -2,7 +2,7 @@
 (function () {
   const $ = s => document.querySelector(s);
   const open = new Set();
-  let all = [], scope = 'month', form = null; // form: null (hidden), {} (new) or the class being edited
+  let all = [], scope = 'month', form = null, importing = false; // form: null (hidden), {} (new) or the class being edited
 
   const money = v => (Math.round(v * 100) / 100).toLocaleString('en-US');
   const sum = (list, key) => list.reduce((t, c) => t + Number(c[key]), 0);
@@ -42,7 +42,9 @@
       <div class="fila toolbar"><div class="fila"><button data-scope="month" class="${scope === 'month' ? 'sel' : ''}">This month</button><button data-scope="pending" class="${scope === 'pending' ? 'sel' : ''}">All pending</button></div>
         <button class="pri" id="new">${form && !form.id ? 'Close' : 'Add class'}</button></div>
       ${form ? formHtml(esc) : ''}
-      ${!all.length ? '<div class="card"><p>No classes yet. Add one, or bring the ones from your CL sheet.</p><button id="imp">Import classes from my Excel</button></div>' : ''}
+      ${!all.some(c => c.pos != null) ? `<div class="fila herramientas"><button id="imptoggle" aria-expanded="${importing}">${importing ? 'Close import' : 'Import'}</button></div>
+        ${importing ? '<div class="card"><p>Bring the classes from your CL sheet. You only need to do this once.</p><button id="imp">Import classes from my Excel</button></div>' : ''}` : ''}
+      ${!all.length ? '<div class="card"><p>No classes yet.</p></div>' : ''}
       ${all.length && !students.length ? `<div class="card"><p>${scope === 'month' ? 'No classes this month.' : 'Nobody owes you anything.'}</p></div>` : ''}
       ${students.map((s, i) => `<details class="card student" data-name="${esc(s.name)}" ${open.has(s.name) ? 'open' : ''}>
         <summary><span><b>${esc(s.name)}</b><small>${s.list.length} ${s.list.length === 1 ? 'class' : 'classes'}, total ${money(s.total)}</small></span>
@@ -80,6 +82,7 @@
       run(sb.from('classes').update({ status: 'Paid' }).in('id', s.owed.map(c => c.id)));
     });
     vista.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { form = all.find(x => x.id === b.dataset.edit); draw(ctx); $('#class').scrollIntoView(); });
+    if ($('#imptoggle')) $('#imptoggle').onclick = () => { importing = !importing; draw(ctx); };
     if ($('#imp')) $('#imp').onclick = async () => {
       try {
         message('Reading your Excel…');
@@ -89,7 +92,7 @@
           const { error } = await sb.from('classes').insert(rows.slice(i, i + 200));
           if (error) throw error;
         }
-        await reload(); message(`Done: ${rows.length} classes imported.`);
+        importing = false; await reload(); message(`Done: ${rows.length} classes imported.`);
       } catch (e) { message('Error: ' + e.message); }
     };
     if (!form) return;
