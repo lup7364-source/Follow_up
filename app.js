@@ -12,7 +12,7 @@
   }
   const meta = k => objetivos[k]?.min || 0;
   const cadaDia = k => !!objetivos[k]?.daily;
-  const conMeta = () => new Set(lista.filter(x => meta(x.k)).map(x => x.k));
+  const conMeta = () => new Map(lista.filter(x => meta(x.k)).map(x => [x.k, cadaDia(x.k)]));
   const calc = dia => C.calcular(dia, lista, conMeta());
   const estado = t => { $('#estado').textContent = t; };
   const clavePend = () => 'pendientes_' + uid;
@@ -83,12 +83,12 @@
       <div class="card horas"><div><label for="despertar">Wake up</label><input type="time" id="despertar" value="${esc(dia.despertar)}"></div>
         <div><label for="acostarse">Go to bed</label><input type="time" id="acostarse" value="${esc(dia.acostarse)}"></div>
         <div class="despierto"><span>Total time awake</span><b id="awake">${despiertoTexto(dia)}</b></div></div></div>
-      <div class="card"><h2>Activities</h2>${delDia.map(({ k, n }) => `<div class="act"><label for="a_${k}">${esc(n)}${meta(k) ? `<small>Goal ${meta(k)} min, ${cadaDia(k) ? 'every day' : 'weekdays'}</small><span id="p_${k}">${barra(C.evaluar(dia.actividades[k]), meta(k))}</span>` : ''}<em id="t_${k}">${total(dia.actividades[k])}</em></label>
+      <div class="card"><h2>Activities</h2>${delDia.map(({ k, n }) => `<div class="act"><label for="a_${k}">${esc(n)}${meta(k) ? `<small>Goal ${meta(k)} min, ${cadaDia(k) ? 'every day' : C.opcional(conMeta(), k, fecha) ? 'weekdays. Optional today' : 'weekdays'}</small><span id="p_${k}">${barra(C.evaluar(dia.actividades[k]), meta(k))}</span>` : ''}<em id="t_${k}">${total(dia.actividades[k])}</em></label>
         <input id="a_${k}" data-k="${k}" inputmode="decimal" autocomplete="off" placeholder="min" value="${esc(dia.actividades[k])}">
         <button class="mas" data-mas="${k}" aria-label="Add minutes to ${esc(n)}" aria-expanded="false">+</button>
         ${meta(k) ? '<span></span>' : `<button data-na="${k}" class="${C.evaluar(dia.actividades[k]) === 0 ? 'on' : ''}" title="Not applicable today">N/A</button>`}
         <div class="sumar" id="r_${k}" hidden><input id="s_${k}" inputmode="decimal" autocomplete="off" placeholder="Minutes to add" aria-label="Minutes to add to ${esc(n)}"><button class="pri" data-sumar="${k}">Add</button></div></div>`).join('')}
-        <p class="nota">Minutes. Tap + to add more time to what you already have. Activities with a goal always count. For the others, N/A saves a 0, which is left out of accomplishment.</p>
+        <p class="nota">Minutes. Tap + to add more time to what you already have. Activities with a goal count on their days; on weekends, Mon to Fri goals only count if you do them, and their minutes add to the week. For the others, N/A saves a 0, which is left out of accomplishment.</p>
         <button id="resto">Mark empty ones as N/A</button></div></div>`;
     const refrescar = () => { delDia.forEach(({ k }) => { $('#t_' + k).textContent = total(dia.actividades[k]); }); $('#kpis').innerHTML = resumen(dia); $('#awake').textContent = despiertoTexto(dia); delDia.forEach(({ k }) => { if (meta(k)) $('#p_' + k).innerHTML = barra(C.evaluar(dia.actividades[k]), meta(k)); }); vista.querySelectorAll('[data-na]').forEach(b => b.classList.toggle('on', C.evaluar(dia.actividades[b.dataset.na]) === 0)); };
     const poner = (k, v) => { if (v === '') delete dia.actividades[k]; else dia.actividades[k] = v; };
@@ -303,7 +303,7 @@
         await cargarAnio(anio, true);
         // If classes cannot be read, the download stops instead of keeping old ones silently.
         const clases = await window.Classes.fetchAll(sb);
-        const blob = await window.Excel.exportar(JSZip, await d.data.arrayBuffer(), p.anio, anio, Object.values(datos).map(d => C.sinCeros(d, conMeta())), C.METAS.map(([k]) => [k, meta(k), cadaDia(k)]), lista, clases);
+        const blob = await window.Excel.exportar(JSZip, await d.data.arrayBuffer(), p.anio, anio, Object.values(datos).map(d => C.comoHoja(d, conMeta())), C.METAS.map(([k]) => [k, meta(k), cadaDia(k)]), lista, clases);
         const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `Daily Follow Up ${anio}.xlsx`; link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 10000);
         msg('Downloaded. In Google Drive: New, File upload, then open it with Google Sheets.');
