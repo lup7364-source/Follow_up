@@ -28,25 +28,36 @@
   // Activities of one day: the active ones, plus any that already has something written on that day.
   const activasEn = (lista, fecha, acts) => lista.filter(a => activa(a, fecha) || evaluar(acts?.[a.k]) !== null);
 
-  // From 2027 on, activities with a goal always count: a 0 does not take them out of accomplishment.
+  // Rules from 2027 on, for activities with a goal (goals = Map: key -> true if it applies every day):
+  // on the days it applies it always counts; a Mon to Fri goal is optional on weekends and only counts if done.
   const REGLA_DESDE = '2027-01-01';
-  function sinCeros(dia, obligatorias) {
+  const finDeSemana = fecha => [0, 6].includes(new Date(fecha + 'T00:00:00Z').getUTCDay());
+  const opcional = (metas, k, fecha) => metas.has(k) && !metas.get(k) && finDeSemana(fecha);
+
+  // Writes the day the way your sheet expects it for the download: 0 = does not apply, empty = not done.
+  function comoHoja(dia, metas) {
     if (!(dia.fecha >= REGLA_DESDE)) return dia;
     const actividades = { ...dia.actividades };
-    for (const k of obligatorias) if (evaluar(actividades[k]) === 0) delete actividades[k];
+    for (const k of metas.keys()) {
+      const n = evaluar(actividades[k]);
+      if (opcional(metas, k, dia.fecha)) { if (!(n > 0)) actividades[k] = 0; }
+      else if (n === 0) delete actividades[k];
+    }
     return { ...dia, actividades };
   }
 
-  function calcular(dia, lista = BASE, obligatorias = new Set()) {
+  function calcular(dia, lista = BASE, metas = new Map()) {
     const acts = (dia && dia.actividades) || {};
     const delDia = activasEn(lista, (dia && dia.fecha) || '9999-12-31', acts);
     let total = 0, hechas = 0, noAplica = 0;
     for (const { k } of delDia) {
       const n = evaluar(acts[k]);
+      const regla = dia && dia.fecha >= REGLA_DESDE && metas.has(k);
+      if (regla && opcional(metas, k, dia.fecha) && !(n > 0)) { noAplica++; continue; }
       if (n === null || Number.isNaN(n)) continue;
       total += n;
       if (n > 0) hechas++;
-      if (n === 0 && !(dia.fecha >= REGLA_DESDE && obligatorias.has(k))) noAplica++;
+      if (n === 0 && !regla) noAplica++;
     }
     const w = minutosHora(dia && dia.despertar), b = minutosHora(dia && dia.acostarse);
     const despierto = w === null || b === null ? null : (b < w ? b + 1440 - w : b - w);
@@ -71,6 +82,6 @@
     for (let d = ini; d <= fin; d++) { const w = diaSemana(a, m, d); if ((finde || (w > 0 && w < 6)) && (!actividad || activa(actividad, iso(a, m, d)))) c++; }
     return c;
   }
-  const api = { BASE, REGLA_DESDE, sinCeros, activa, activasEn, ACTIVIDADES, METAS, MESES, SEMANAS, evaluar, calcular, minutosHora, diasDelMes, diaSemana, iso, semanas, diasMeta };
+  const api = { BASE, REGLA_DESDE, comoHoja, opcional, activa, activasEn, ACTIVIDADES, METAS, MESES, SEMANAS, evaluar, calcular, minutosHora, diasDelMes, diaSemana, iso, semanas, diasMeta };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(this);
